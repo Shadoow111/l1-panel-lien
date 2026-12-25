@@ -36,14 +36,17 @@
   const android = /Android/i.test(navigator.userAgent);
   let enCours = false, lancee = false, parti = false;
 
-  async function refuse() {
+  /** « granted », « prompt » (Chrome va demander) ou « denied » ; vide si le navigateur ne connaît pas ce droit. */
+  async function droit() {
     for (const name of ['local-network', 'local-network-access'])
-      try { if ((await navigator.permissions.query({ name })).state === 'denied') return true; } catch {}
-    return false;
+      try { return (await navigator.permissions.query({ name })).state; } catch {}
+    return '';
   }
   async function joignable() {
+    // Tant que Chrome attend la réponse de l'utilisateur, on ne conclut pas que Tailscale est coupé.
+    const delai = (await droit()) === 'prompt' ? 60000 : 4000;
     try {
-      await fetch(PANEL + 'joignable', { mode: 'no-cors', cache: 'no-store', targetAddressSpace: 'local', signal: AbortSignal.timeout(4000) });
+      await fetch(PANEL + 'joignable', { mode: 'no-cors', cache: 'no-store', targetAddressSpace: 'local', signal: AbortSignal.timeout(delai) });
       return true;
     } catch { return false; }
   }
@@ -54,7 +57,7 @@
     enCours = false;
     if (parti) return;
     if (ok) { parti = true; $('etat').textContent = 'Connecté, ouverture…'; location.replace(PANEL); return; }
-    if (await refuse()) {
+    if ((await droit()) === 'denied') {
       $('etat').textContent = 'Chrome n’a pas le droit de vérifier Tailscale. Autorise « réseau local » pour ce site, ou ouvre à la main.';
       $('tailscale').hidden = !android;
       return;
@@ -70,7 +73,8 @@
   document.addEventListener('visibilitychange', verifier);
   addEventListener('pageshow', (e) => { if (e.persisted) { parti = false; verifier(); } });
   $('etat').textContent = 'Vérification de Tailscale…';
-  verifier();
+  // Après le chargement : lancer l'appli avant interromprait la page.
+  addEventListener('load', () => setTimeout(verifier, 0));
 </script>
 </body>
 </html>
